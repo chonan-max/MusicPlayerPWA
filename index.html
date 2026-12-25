@@ -4,12 +4,6 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#2166b1">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-title" content="音楽プレーヤー">
-    <meta name="apple-mobile-web-app-status-bar-style" content="default">
-    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
-    <link rel="manifest" href="./manifest.json">
     <title>音楽プレーヤー</title>
 
     <style>
@@ -133,6 +127,18 @@
             width: 100%;
         }
 
+        .tempo-buttons {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 7px;
+            margin-top: 8px;
+        }
+
+        .tempo-buttons button {
+            padding: 11px 5px;
+            font-weight: bold;
+        }
+
         .value-label {
             text-align: center;
             font-weight: bold;
@@ -235,7 +241,12 @@
         <h3>テンポ変更</h3>
         <input id="tempoSlider" type="range"
                min="0.5" max="2" step="0.05" value="1">
-        <div id="tempoLabel" class="value-label">1.00 倍</div>
+        <div class="tempo-buttons">
+            <button id="tempoDownBtn" type="button">−5%</button>
+            <button id="tempoResetBtn" type="button">100%に戻す</button>
+            <button id="tempoUpBtn" type="button">＋5%</button>
+        </div>
+        <div id="tempoLabel" class="value-label">1.00 倍（100%）</div>
     </div>
 
     <!-- A-B -->
@@ -1024,14 +1035,41 @@ document.getElementById("nextBtn").addEventListener("click", () => {
             playAdjacent(1);
 });
 
-document.getElementById("tempoSlider").addEventListener("input", event => {
-            const rate = Number(event.target.value);
+const tempoSlider = document.getElementById("tempoSlider");
+const tempoLabel = document.getElementById("tempoLabel");
 
-            audio.playbackRate = rate;
+function setTempo(rate) {
+            // 0.50倍～2.00倍の範囲で、0.05倍刻みにそろえる
+            const minTempo = Number(tempoSlider.min);
+            const maxTempo = Number(tempoSlider.max);
+            const clampedRate = Math.max(minTempo, Math.min(maxTempo, rate));
+            const adjustedRate = Math.round(clampedRate / 0.05) * 0.05;
+            const finalRate = Math.max(minTempo, Math.min(maxTempo, adjustedRate));
 
-            document.getElementById("tempoLabel").textContent =
-                rate.toFixed(2) + " 倍";
+            tempoSlider.value = finalRate.toFixed(2);
+            audio.playbackRate = finalRate;
+            tempoLabel.textContent =
+                finalRate.toFixed(2) + " 倍（" + Math.round(finalRate * 100) + "%）";
+}
+
+tempoSlider.addEventListener("input", event => {
+            setTempo(Number(event.target.value));
 });
+
+document.getElementById("tempoDownBtn").addEventListener("click", () => {
+            setTempo(Number(tempoSlider.value) - 0.05);
+});
+
+document.getElementById("tempoUpBtn").addEventListener("click", () => {
+            setTempo(Number(tempoSlider.value) + 0.05);
+});
+
+document.getElementById("tempoResetBtn").addEventListener("click", () => {
+            setTempo(1.0);
+});
+
+// 初期テンポを100%に設定
+setTempo(1.0);
 
 document.getElementById("seekSlider").addEventListener("input", event => {
             if (Number.isFinite(audio.duration) && audio.duration > 0) {
@@ -1130,18 +1168,6 @@ canvas.addEventListener("click", event => {
 });
 
 window.addEventListener("resize", drawWaveform);
-
-// オフライン起動用のService Workerを登録
-if ("serviceWorker" in navigator) {
-    window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./service-worker.js")
-            .then(() => setStatus("準備完了。オフライン利用の準備も行っています。"))
-            .catch(error => {
-                console.error("Service Worker登録エラー:", error);
-                setStatus("準備完了。オフライン機能の登録に失敗しました。");
-            });
-    });
-}
 
 initialize();
     </script>
