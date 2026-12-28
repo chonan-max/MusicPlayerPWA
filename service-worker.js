@@ -1,7 +1,6 @@
 
 "use strict";
 
-// アイコン更新に伴いキャッシュを v2 に変更
 const CACHE_NAME = "music-player-offline-v2";
 
 const APP_FILES = [
@@ -43,7 +42,6 @@ self.addEventListener("fetch", event => {
     url.origin !== self.location.origin
   ) return;
 
-  // ページはネットワーク優先
   if (request.mode === "navigate") {
     event.respondWith(
       fetch(request).then(response => {
@@ -58,7 +56,6 @@ self.addEventListener("fetch", event => {
     return;
   }
 
-  // アイコンなどはキャッシュ優先
   event.respondWith(
     caches.match(request).then(cached => {
       if (cached) return cached;
