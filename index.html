@@ -5,10 +5,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>音楽プレーヤー</title>
-    
     <link rel="manifest" href="./manifest.json?v=2">
     <link rel="icon" type="image/png" href="./icon-192-v2.png">
     <link rel="apple-touch-icon" href="./icon-192-v2.png">
+
     <style>
         * { box-sizing: border-box; }
 
@@ -115,52 +115,22 @@
 
         #tempoSlider { width: 100%; }
 
-        /* 波形の時間軸とシークバーのつまみ位置を一致させる */
-        #seekSlider {
-            display: block;
-            width: 100%;
-            height: 22px;
-            margin: 7px 0 0;
-            padding: 0;
-            background: transparent;
-            appearance: none;
-            -webkit-appearance: none;
-            cursor: pointer;
+        .waveform-zoom-buttons {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 7px;
+            margin-top: 8px;
         }
 
-        #seekSlider::-webkit-slider-runnable-track {
-            height: 4px;
-            width: calc(100% - 16px);
-            margin-left: 8px;
-            background: #aeb8c2;
-            border-radius: 4px;
+        .waveform-zoom-buttons button {
+            padding: 9px 5px;
+            font-weight: bold;
         }
 
-        #seekSlider::-webkit-slider-thumb {
-            -webkit-appearance: none;
-            appearance: none;
-            width: 16px;
-            height: 16px;
-            margin-top: -6px;
-            border: 1px solid #174b83;
-            border-radius: 50%;
-            background: #2166b1;
-        }
-
-        #seekSlider::-moz-range-track {
-            height: 4px;
-            width: calc(100% - 16px);
-            margin-left: 8px;
-            background: #aeb8c2;
-            border-radius: 4px;
-        }
-
-        #seekSlider::-moz-range-thumb {
-            width: 16px;
-            height: 16px;
-            border: 1px solid #174b83;
-            border-radius: 50%;
-            background: #2166b1;
+        #zoomLabel {
+            text-align: center;
+            font-size: 13px;
+            margin-top: 6px;
         }
 
         .tempo-buttons {
@@ -310,9 +280,13 @@
 
         <canvas id="waveform" width="900" height="110"></canvas>
 
-        <input id="seekSlider" type="range"
-               min="0" max="1000" value="0">
+        <div class="waveform-zoom-buttons">
+            <button id="zoomOutBtn" type="button">− 縮小</button>
+            <button id="zoomResetBtn" type="button">100%に戻す</button>
+            <button id="zoomInBtn" type="button">＋ 拡大</button>
+        </div>
 
+        <div id="zoomLabel">拡大率：100%</div>
         <div id="timeLabel">00:00 / 00:00</div>
     </div>
 
@@ -376,6 +350,7 @@ let playMode = 0;
 
 let audioContext = null;
 let waveformData = null;
+let waveformZoom = 1;
 
 const audio = document.getElementById("audio");
 const songButtons = document.getElementById("songButtons");
@@ -634,14 +609,36 @@ function drawWaveform() {
     ctx.fillStyle = "#101820";
     ctx.fillRect(0, 0, width, height);
 
-    // 波形はシークバーのつまみ中心と同じ左右端（8px内側）を時間軸にする
-    if (waveformData && waveformData.length > 0) {
-        const barWidth = plotWidth / waveformData.length;
+    const duration = audio.duration;
+    let viewStart = 0;
+    let viewEnd = duration;
+
+    // 拡大時は再生位置を中心に表示し、曲の先頭・末尾では範囲内に収める
+    if (Number.isFinite(duration) && duration > 0 && waveformZoom > 1) {
+        const visibleDuration = duration / waveformZoom;
+        const center = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+        viewStart = center - visibleDuration / 2;
+        viewStart = Math.max(0, Math.min(duration - visibleDuration, viewStart));
+        viewEnd = viewStart + visibleDuration;
+    }
+
+    if (waveformData && waveformData.length > 0 &&
+        Number.isFinite(duration) && duration > 0 && viewEnd > viewStart) {
+        const firstIndex = Math.max(
+            0,
+            Math.floor(viewStart / duration * waveformData.length)
+        );
+        const lastIndex = Math.min(
+            waveformData.length,
+            Math.ceil(viewEnd / duration * waveformData.length)
+        );
+        const visibleCount = Math.max(1, lastIndex - firstIndex);
+        const barWidth = plotWidth / visibleCount;
         ctx.fillStyle = "#36a8ed";
 
-        for (let i = 0; i < waveformData.length; i++) {
+        for (let i = firstIndex; i < lastIndex; i++) {
             const barHeight = Math.max(1, waveformData[i] * (middle - 4));
-            const x = padding + i * barWidth;
+            const x = padding + (i - firstIndex) * barWidth;
             ctx.fillRect(
                 x,
                 middle - barHeight,
@@ -651,23 +648,36 @@ function drawWaveform() {
         }
     }
 
-    if (Number.isFinite(audio.duration) && audio.duration > 0) {
+    if (Number.isFinite(duration) && duration > 0 && viewEnd > viewStart) {
         const timeToX = seconds =>
-            padding + Math.max(0, Math.min(1, seconds / audio.duration)) * plotWidth;
+            padding + ((seconds - viewStart) / (viewEnd - viewStart)) * plotWidth;
 
-        if (pointA >= 0) {
+        if (pointA >= viewStart && pointA <= viewEnd) {
             ctx.fillStyle = "#36d46a";
             ctx.fillRect(timeToX(pointA) - 1, 0, 2, height);
         }
 
-        if (pointB >= 0) {
+        if (pointB >= viewStart && pointB <= viewEnd) {
             ctx.fillStyle = "#f2ce36";
             ctx.fillRect(timeToX(pointB) - 1, 0, 2, height);
         }
 
-        ctx.fillStyle = "#ff4545";
-        ctx.fillRect(timeToX(audio.currentTime) - 1, 0, 2, height);
+        if (audio.currentTime >= viewStart && audio.currentTime <= viewEnd) {
+            ctx.fillStyle = "#ff4545";
+            ctx.fillRect(timeToX(audio.currentTime) - 1, 0, 2, height);
+        }
     }
+}
+
+function updateZoomLabel() {
+    document.getElementById("zoomLabel").textContent =
+        "拡大率：" + Math.round(waveformZoom * 100) + "%";
+}
+
+function setWaveformZoom(value) {
+    waveformZoom = Math.max(1, Math.min(8, value));
+    updateZoomLabel();
+    drawWaveform();
 }
 
 async function createWaveform(blob) {
@@ -733,7 +743,7 @@ function loadSong(song) {
 
     resetAB();
     waveformData = null;
-    drawWaveform();
+    setWaveformZoom(1);
 
     renderSongs();
     createWaveform(song.blob);
@@ -915,7 +925,6 @@ async function removePlaylistSong() {
         document.getElementById("timeLabel").textContent =
             "00:00 / 00:00";
 
-        document.getElementById("seekSlider").value = 0;
 
         drawWaveform();
         resetAB();
@@ -969,8 +978,7 @@ async function deleteLibrarySong() {
             document.getElementById("timeLabel").textContent =
                 "00:00 / 00:00";
 
-            document.getElementById("seekSlider").value = 0;
-
+    
             resetAB();
             drawWaveform();
         }
@@ -1099,7 +1107,6 @@ playlistSelect.addEventListener("change", () => {
         document.getElementById("timeLabel").textContent =
             "00:00 / 00:00";
 
-        document.getElementById("seekSlider").value = 0;
 
         resetAB();
         drawWaveform();
@@ -1162,11 +1169,16 @@ document.getElementById("tempoResetBtn").addEventListener("click", () => {
 // 初期テンポを100%に設定
 setTempo(1.0);
 
-document.getElementById("seekSlider").addEventListener("input", event => {
-    if (Number.isFinite(audio.duration) && audio.duration > 0) {
-        audio.currentTime =
-            Number(event.target.value) / 1000 * audio.duration;
-    }
+document.getElementById("zoomOutBtn").addEventListener("click", () => {
+    setWaveformZoom(waveformZoom / 1.5);
+});
+
+document.getElementById("zoomResetBtn").addEventListener("click", () => {
+    setWaveformZoom(1);
+});
+
+document.getElementById("zoomInBtn").addEventListener("click", () => {
+    setWaveformZoom(waveformZoom * 1.5);
 });
 
 document.getElementById("setABtn").addEventListener("click", () => {
@@ -1227,11 +1239,6 @@ audio.addEventListener("timeupdate", () => {
         audio.currentTime = pointA;
     }
 
-    if (Number.isFinite(audio.duration) && audio.duration > 0) {
-        document.getElementById("seekSlider").value =
-            audio.currentTime / audio.duration * 1000;
-    }
-
     document.getElementById("timeLabel").textContent =
         formatTime(audio.currentTime) + " / " +
         formatTime(audio.duration);
@@ -1274,7 +1281,7 @@ audio.addEventListener("ended", () => {
     }
 });
 
-// 波形をクリックして再生位置を変更
+// 波形をクリックして、現在表示している範囲内で再生位置を変更
 canvas.addEventListener("click", event => {
     if (!Number.isFinite(audio.duration) || audio.duration <= 0) {
         return;
@@ -1284,13 +1291,20 @@ canvas.addEventListener("click", event => {
     const padding = 8;
     const canvasX = (event.clientX - rect.left) / rect.width * canvas.width;
     const usableWidth = canvas.width - padding * 2;
-    const ratio = (canvasX - padding) / usableWidth;
+    const ratio = Math.max(0, Math.min(1, (canvasX - padding) / usableWidth));
 
-    audio.currentTime =
-        Math.max(0, Math.min(1, ratio)) * audio.duration;
+    const visibleDuration = audio.duration / waveformZoom;
+    const center = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+    let viewStart = center - visibleDuration / 2;
+    viewStart = Math.max(0, Math.min(audio.duration - visibleDuration, viewStart));
+    const viewEnd = viewStart + visibleDuration;
+
+    audio.currentTime = viewStart + ratio * (viewEnd - viewStart);
 });
-
 window.addEventListener("resize", drawWaveform);
+
+// 波形の初期拡大率
+updateZoomLabel();
 
 // 起動
 initialize();
